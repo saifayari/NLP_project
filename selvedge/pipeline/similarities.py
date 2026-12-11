@@ -39,6 +39,40 @@ def _top_indices(values: np.ndarray, k: int) -> np.ndarray:
     return candidates[np.argsort(-values[candidates], kind="stable")]
 
 
+def shrinkage_score(
+    original_score: float,
+    support: float,
+    shrinkage_strength: float,
+) -> float:
+    """Apply Bayesian-style shrinkage to an association score.
+
+    Formula::
+
+        shrunk_score = original_score * support / (support + shrinkage_strength)
+
+    Edge-case behaviour:
+
+    - ``shrinkage_strength == 0`` reproduces the original score exactly.
+    - ``support == 0`` with positive shrinkage strength yields ``0.0``.
+    - Negative support or negative shrinkage strength raise ``ValueError``.
+    - Zero shrinkage strength reproduces the original score regardless of support.
+    """
+
+    if shrinkage_strength < 0:
+        raise ValueError("Shrinkage strength must be non-negative")
+    if support < 0:
+        raise ValueError("Support count must be non-negative")
+    if shrinkage_strength == 0:
+        return float(original_score)
+    if support == 0:
+        return 0.0
+    return (
+        float(original_score)
+        * float(support)
+        / (float(support) + float(shrinkage_strength))
+    )
+
+
 def content_neighbors(
     matrix: sparse.csr_matrix,
     terms: np.ndarray,
@@ -97,6 +131,7 @@ def collaborative_neighbors(
     *,
     k: int,
     min_co_reviewers: int,
+    co_shrinkage: float = 0.0,
     chunk_size: int = 256,
 ) -> list[Path]:
     parts: list[Path] = []
@@ -118,6 +153,12 @@ def collaborative_neighbors(
             neighbors = _top_indices(scores, k)
             for neighbor_index in neighbors:
                 co_reviewers = int(counts[neighbor_index])
+                # Bayesian shrinkage: shrunk_score = original_score * n / (n + s)
+                shrunk = shrinkage_score(
+                    scores[neighbor_index],
+                    support=float(co_reviewers),
+                    shrinkage_strength=float(co_shrinkage),
+                )
                 lift = (
                     co_reviewers
                     * n_users
@@ -128,11 +169,13 @@ def collaborative_neighbors(
                         "asin": str(asins[item_index]),
                         "neighbor_asin": str(asins[neighbor_index]),
                         "component": "co",
-                        "score": float(np.clip(scores[neighbor_index], 0.0, 1.0)),
+                        "score": float(np.clip(shrunk, 0.0, 1.0)),
                         "evidence": json.dumps(
                             {
                                 "co_reviewers": co_reviewers,
                                 "lift": round(float(lift), 3),
+                                "shrinkage_s": float(co_shrinkage),
+                                "original_score": float(scores[neighbor_index]),
                             }
                         ),
                     }
@@ -240,6 +283,7 @@ def main() -> None:
             neighbors_dir,
             k=settings.top_neighbors,
             min_co_reviewers=settings.min_co_reviewers,
+            co_shrinkage=settings.co_shrinkage,
         )
     )
     parts.extend(price_neighbors(products, neighbors_dir, k=settings.top_neighbors))

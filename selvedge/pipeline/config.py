@@ -44,7 +44,27 @@ class Settings(BaseSettings):
     min_item_reviews: int = Field(default=5, ge=1)
     top_neighbors: int = Field(default=50, gt=0)
     min_co_reviewers: int = Field(default=3, ge=1)
+    co_shrinkage: float = Field(default=0.0, ge=0)
     random_seed: int = Field(default=42, ge=0)
+
+    # Content (TF-IDF) representation configuration (Phase 4).
+    content_fields: list[str] = Field(
+        default_factory=lambda: ["title", "description", "category", "brand"]
+    )
+    content_field_weights: dict[str, float] = Field(
+        default_factory=lambda: {
+            "title": 3.0,
+            "category": 2.0,
+            "description": 1.0,
+            "brand": 1.0,
+        }
+    )
+    content_remove_measurements: bool = True
+    content_remove_marketing: bool = True
+    content_max_description_tokens: int = Field(default=60, ge=0)
+    content_min_df: int = Field(default=2, ge=1)
+    content_max_features: int = Field(default=200_000, gt=0)
+    content_ngram_max: int = Field(default=2, ge=1)
 
     default_weight_tags: float = Field(default=1, ge=0, le=10)
     default_weight_co: float = Field(default=8, ge=0, le=10)
